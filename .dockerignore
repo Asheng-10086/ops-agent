@@ -1,0 +1,30 @@
+# 构建上下文 / 镜像里不要带这些（密钥、数据、日志、缓存、测试）
+# 尤其 .env 含真实密钥，绝不能被打进镜像层
+
+.env
+.env.*
+
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+data/
+logs/
+*.log
+*.db
+*.sqlite
+*.sqlite3
+
+tests/
+.pytest_cache/
+_bench.py
+
+.git/
+.gitignore
+.idea/
+.vscode/
+.DS_Store
+
+*.md

@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+
+# 数据与运行时产物
+data/vector_store/
+data/runtime_settings.json
+*.db
+*.log
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.sqlite3
+
+# 测试缓存
+.pytest_cache/
+
+# IDE
+.idea/
+.vscode/
+.DS_Store

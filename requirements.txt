@@ -1,0 +1,50 @@
+# ---- LLM 与编排 ----
+langchain>=0.3
+langchain-community>=0.3
+langchain-openai>=0.2
+deepagents
+langgraph>=1.2.0                 # 图运行时
+langgraph-checkpoint-sqlite>=3.1.0  # SQLite 检查点/长期存储（SqliteSaver / SqliteStore）
+langsmith
+
+# ---- 向量检索 ----
+chromadb>=0.5
+langchain-chroma>=1.1.0  # Chroma 向量库集成（from langchain_chroma import Chroma）
+rank-bm25>=0.2          # BM25 关键词检索（混合检索的关键词侧）
+langchain-classic>=1.0  # EnsembleRetriever（RRF 融合）
+langchain-text-splitters>=1.1.0  # 文本分块（from langchain_text_splitters import ...）
+httpx>=0.27             # 重排序 HTTP 调用（SiliconFlow /rerank）
+# 如需换用其它向量库：faiss-cpu / weaviate-client / qdrant-client
+# faiss-cpu>=1.8
+# weaviate-client>=4.8
+# qdrant-client>=1.9
+
+# ---- 文档解析 ----
+pypdf>=4.3
+python-docx>=1.1
+markdown>=3.6
+# 结构化文档解析：unstructured>=0.15
+
+# ---- 数据源连接 ----
+pymysql>=1.1
+redis>=5.0
+elasticsearch>=8.14
+
+# ---- 配置与工具 ----
+python-dotenv>=1.0
+pydantic>=2.7
+pydantic-settings>=2.3
+PyYAML>=6.0
+docker>=7.1
+
+# ---- Web 界面 ----
+fastapi>=0.111
+uvicorn>=0.30
+python-multipart>=0.0.9   # 文档上传（/api/docs 的 multipart 解析）
+
+# ---- 测试 ----
+pytest>=8
+
+# ---- 评估 ----
+openevals
+ragas>=0.4.4   # 幻觉检测 + RAG 检索质量评估（Faithfulness / ContextRecall 等）

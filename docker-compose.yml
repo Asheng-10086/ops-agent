@@ -1,0 +1,152 @@
+# =============================================================================
+# ops-agent 部署编排（阶段 3）
+# -----------------------------------------------------------------------------
+# 两种用法：
+#   1) 生产 / 真实诊断：仅启动应用，连接 .env 里配置的「真实」MySQL / Redis / ES
+#        docker compose up -d --build
+#        docker compose logs -f app
+#   2) 整套冒烟（本文件自带空中间件，不含真实数据）：
+#        docker compose --profile middleware up -d --build
+#
+# 关键点：
+#   - 向量库是「内嵌 Chroma」（持久化在 ./data/vector_store），不是独立服务，
+#     所以这里没有 chroma 服务；向量数据随 app 的 ./data 卷一起持久化。
+#   - app 通过 env_file: .env 读连接信息。容器内的 127.0.0.1 指向容器自身，
+#     连宿主机中间件写 host.docker.internal，连远程写其 IP/域名，
+#     连本文件自带中间件写服务名 mysql / redis / elasticsearch（见 app 内注释）。
+# =============================================================================
+name: ops-agent
+
+services:
+  app:
+    build:
+      context: .
+    image: ops-agent:latest
+    env_file: .env
+    restart: unless-stopped
+    init: true
+
+    # 只对内网/反代开放；公网请经 Nginx/Caddy 反代，别直接暴露 8000
+    ports:
+      - "127.0.0.1:8000:8000"
+
+    volumes:
+      # 持久数据：checkpoint / reports / memory 三个 sqlite + 向量库 + 知识库 + 样例日志
+      - ./data:/app/data
+      # 应用自身滚动日志（ops-agent.log）落盘到宿主机
+      - ./logs:/app/logs
+      # read_compose / check_dependency_status 两个诊断工具要读 compose 文件
+      - ./docker-compose.yml:/app/docker-compose.yml:ro
+      # ---- 生产环境挂载宿主机真实业务日志（只读）。文件命名要符合 {service}.log，search_logs 才检索得到 ----
+      # - /你的真实日志目录:/app/data/logs:ro
+      # ---- 如知识库不在 ./data/docs，挂载外部目录（只读） ----
+      # - /你的知识库目录:/app/data/docs:ro
+
+    # 数据源地址覆盖（environment 优先级高于 env_file，且不受前端「运行时覆盖」影响）。
+    # 按需取消注释，三选一：
+    #   A. 连宿主机上的中间件（Docker Desktop / Windows / macOS）：
+    #      MYSQL_HOST: host.docker.internal
+    #      REDIS_HOST: host.docker.internal
+    #      ES_HOST: http://host.docker.internal:9200
+    #   B. 连远程/内网独立中间件：直接在 .env 里改 MYSQL_HOST / REDIS_HOST / ES_HOST 为其 IP 或域名
+    #   C. 连本文件自带空中间件（冒烟）：写服务名，并加 --profile middleware 启动，
+    #      同时把凭据对齐到 mysql 服务的 MYSQL_ROOT_PASSWORD（root / shiguang）：
+    #      MYSQL_HOST: mysql
+    #      MYSQL_USER: root
+    #      MYSQL_PASSWORD: root
+    #      REDIS_HOST: redis
+    #      ES_HOST: http://elasticsearch:9200
+    # environment:
+    #   MYSQL_HOST: host.docker.internal
+    #   REDIS_HOST: host.docker.internal
+    #   ES_HOST: http://host.docker.internal:9200
+
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/', timeout=5).status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ===========================================================================
+  # 以下为「冒烟测试」用空中间件（空库，无真实数据），默认不启动。
+  # 只有 docker compose --profile middleware up -d 才拉起。
+  # 真正诊断业务时请连接外部已有中间件，而非这仨空库。
+  # ===========================================================================
+
+  mysql:
+    image: mysql:8.0
+    profiles: ["middleware"]
+    restart: unless-stopped
+    mem_limit: 1g
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: shiguang
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-proot"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  redis:
+    image: redis:7-alpine
+    profiles: ["middleware"]
+    restart: unless-stopped
+    mem_limit: 256m
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.0.0
+    profiles: ["middleware"]
+    restart: unless-stopped
+    mem_limit: 2g
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9200/_cluster/health || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  mysql_data:
+  redis_data:
+  es_data:
