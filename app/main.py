@@ -16,6 +16,7 @@ from typing import Any
 from dotenv import load_dotenv
 
 from app.callbacks import LoggingCallbackHandler
+from app.metrics import save_metrics
 
 # 关键：把 .env 里的 LANGSMITH_* 注入 os.environ。
 # langsmith SDK 只读 os.environ，而 pydantic-settings 读 .env 不会回写 os.environ，
@@ -203,7 +204,9 @@ def invoke_agent(
         # 用 tag 区分评测跑 vs 线上跑，LangSmith 里可一键过滤
         "tags": ["eval"] if case_id else ["prod"],
     }
-    config["callbacks"] = [LoggingCallbackHandler()]
+
+    handler = LoggingCallbackHandler()
+    config["callbacks"] = [handler]
 
     if callbacks:
         config["callbacks"].extend(callbacks)
@@ -222,6 +225,7 @@ def invoke_agent(
         raise
     finally:
         logger.info("调用智能体结束：线程id：%s 用时：%.2f s",thread_id,time.time() - start)
+        save_metrics(handler.metrics, thread_id=thread_id, user_id=user_id)   # 放在 finally，成败都落
 
 
 def main() -> None:

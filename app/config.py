@@ -79,6 +79,9 @@ class Settings(BaseSettings):
     openai_api_key: SecretStr = Field(default="", validation_alias="DEEPSEEK_API_KEY")
     llm_model: str = Field(default="deepseek-chat", validation_alias="LLM_MODEL")
     llm_base_url: str = Field(default="https://api.deepseek.com/v1", validation_alias="LLM_BASE_URL")
+    # 成本核算单价：单位「元 / 百万 token」，仅用于指标统计，不影响实际 API 计费。
+    llm_input_price: float = Field(default=2.0, validation_alias="LLM_INPUT_PRICE")
+    llm_output_price: float = Field(default=8.0, validation_alias="LLM_OUTPUT_PRICE")
 
     # ---- Embeddings / 重排序 ----
     embeddings_model_name: str = Field(default="BAAI/bge-m3", validation_alias="EMBEDDINGS_MODEL_NAME")

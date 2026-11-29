@@ -6,16 +6,16 @@
 from __future__ import annotations
 
 import logging
-import secrets
 import threading
 from pathlib import Path
 from typing import Any, Literal
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
+from app.auth import require_api_key
 from app.config import (
     EDITABLE_PATH_FIELDS,
     RESTART_REQUIRED_FIELDS,
@@ -38,43 +38,6 @@ logger = logging.getLogger(__name__)
 app = FastAPI(title="ops-agent", description="企业知识 + 运维诊断多智能体助手")
 
 
-def _parse_user_api_keys(raw: str) -> list[tuple[str, str]]:
-    """解析 WEB_API_KEYS（"key:user_id,key2:user_id2"）成 [(key, user_id), ...]。"""
-    pairs: list[tuple[str, str]] = []
-    for entry in raw.split(","):
-        key, _, user = entry.partition(":")
-        key, user = key.strip(), user.strip()
-        if key and user:
-            pairs.append((key, user))
-    return pairs
-
-
-def _resolve_user_id(x_api_key: str | None) -> str | None:
-    """根据 X-API-Key 推导 user_id（服务端身份，客户端不可伪造）。"""
-    if not x_api_key:
-        return None
-    settings = get_settings()
-    for key, user in _parse_user_api_keys(settings.user_api_keys):
-        if secrets.compare_digest(x_api_key, key):
-            return user
-    # 回退：未配置多用户映射时，单 key WEB_API_KEY -> default_user
-    single = settings.api_key.get_secret_value().strip()
-    if single and secrets.compare_digest(x_api_key, single):
-        return "default_user"
-    return None
-
-
-def _require_api_key(x_api_key: str | None = Header(default=None)) -> str:
-    """校验 X-API-Key，返回该 key 绑定的 user_id（鉴权 + 身份推导二合一）。"""
-    settings = get_settings()
-    if not settings.user_api_keys.strip() and not settings.api_key.get_secret_value().strip():
-        raise HTTPException(status_code=503, detail="服务端未配置 API Key")
-    user_id = _resolve_user_id(x_api_key)
-    if user_id is None:
-        raise HTTPException(status_code=401, detail="无效或缺失的 API Key")
-    return user_id
-
-
 def _get_owned_report(report_id: str, user_id: str) -> dict[str, Any]:
     """按鉴权身份取报告：不存在或不属于当前用户时一律 404（不泄露他人报告存在性）。"""
     report = get_report(report_id)
@@ -83,7 +46,15 @@ def _get_owned_report(report_id: str, user_id: str) -> dict[str, Any]:
     return report
 
 _agent = None
-_lock = threading.Lock()
+# 每个 thread_id 一把锁：不同会话并发，同一会话串行
+_thread_locks: dict[str, threading.Lock] = {}
+_locks_guard = threading.Lock()   # 保护 _thread_locks 字典本身的读写
+
+def _thread_lock(thread_id: str) -> threading.Lock:
+    with _locks_guard:
+        return _thread_locks.setdefault(thread_id, threading.Lock())
+    
+
 _INDEX = Path(__file__).parent / "static" / "index.html"
 
 
@@ -132,10 +103,10 @@ def index() -> FileResponse:
 
 
 @app.post("/chat", response_model=ChatResponse)
-def chat(req: ChatRequest, user_id: str = Depends(_require_api_key)) -> ChatResponse:
+def chat(req: ChatRequest, user_id: str = Depends(require_api_key)) -> ChatResponse:
     """处理一次问答：调用 agent，返回结构化诊断报告。
 
-    user_id 由服务端从 X-API-Key 推导（见 _require_api_key），不再信任客户端传入。
+    user_id 由服务端从 X-API-Key 推导（见 require_api_key），不再信任客户端传入。
     """
     question = req.question.strip()
     if not question:
@@ -144,7 +115,7 @@ def chat(req: ChatRequest, user_id: str = Depends(_require_api_key)) -> ChatResp
     logger.info("chat 请求 thread=%s user=%s question=%.200s", req.thread_id, user_id, question)
     collector = EvidenceCollector()
     try:
-        with _lock:
+        with _thread_lock(req.thread_id):
             result = invoke_agent(
                 req.thread_id,
                 _get_agent(),
@@ -168,14 +139,14 @@ def chat(req: ChatRequest, user_id: str = Depends(_require_api_key)) -> ChatResp
     return ChatResponse(thread_id=req.thread_id, report_id=report_id, report=report)
 
 
-@app.get("/api/settings", dependencies=[Depends(_require_api_key)])
+@app.get("/api/settings", dependencies=[Depends(require_api_key)])
 def get_runtime_settings() -> dict[str, Any]:
     """返回当前生效的路径类配置（.env 默认值 + 前端运行时覆盖）。"""
     settings = get_settings()
     return {field: getattr(settings, field) for field in EDITABLE_PATH_FIELDS}
 
 
-@app.post("/api/settings", dependencies=[Depends(_require_api_key)])
+@app.post("/api/settings", dependencies=[Depends(require_api_key)])
 def update_runtime_settings(req: SettingsUpdate) -> dict[str, Any]:
     """保存路径类配置到运行时配置文件，并刷新内存中的配置单例。"""
     overrides: dict[str, str] = {}
@@ -194,7 +165,7 @@ def update_runtime_settings(req: SettingsUpdate) -> dict[str, Any]:
 
 
 @app.get("/api/history")
-def history(limit: int = 50, user_id: str = Depends(_require_api_key)) -> dict[str, Any]:
+def history(limit: int = 50, user_id: str = Depends(require_api_key)) -> dict[str, Any]:
     """返回当前用户的历史诊断报告列表（倒序，不含 evidence）。
 
     按鉴权身份自动过滤，客户端无法用任何参数越权查别人的历史。
@@ -204,13 +175,13 @@ def history(limit: int = 50, user_id: str = Depends(_require_api_key)) -> dict[s
 
 
 @app.get("/api/history/{report_id}")
-def history_detail(report_id: str, user_id: str = Depends(_require_api_key)) -> dict[str, Any]:
+def history_detail(report_id: str, user_id: str = Depends(require_api_key)) -> dict[str, Any]:
     """返回单条报告的完整内容（含 evidence 与反馈），仅限本人。"""
     return _get_owned_report(report_id, user_id)
 
 
 @app.post("/api/feedback")
-def feedback(req: FeedbackRequest, user_id: str = Depends(_require_api_key)) -> dict[str, Any]:
+def feedback(req: FeedbackRequest, user_id: str = Depends(require_api_key)) -> dict[str, Any]:
     """接收用户对某次诊断的 👍/👎 反馈：落库，并追加到 LangSmith 反馈数据集。
 
     只允许对本人名下的报告反馈；user_id 取鉴权身份而非客户端/存储值。
@@ -249,7 +220,7 @@ def feedback(req: FeedbackRequest, user_id: str = Depends(_require_api_key)) -> 
 _MAX_DOC_BYTES = 20 * 1024 * 1024  # 单文件上传上限 20MB
 
 
-@app.post("/api/docs", dependencies=[Depends(_require_api_key)])
+@app.post("/api/docs", dependencies=[Depends(require_api_key)])
 def upload_doc(file: UploadFile = File(...)) -> dict[str, Any]:
     """上传文档并增量入库（支持 .md / .pdf / .docx）。"""
     content = file.file.read()
@@ -268,13 +239,13 @@ def upload_doc(file: UploadFile = File(...)) -> dict[str, Any]:
     return result
 
 
-@app.get("/api/docs", dependencies=[Depends(_require_api_key)])
+@app.get("/api/docs", dependencies=[Depends(require_api_key)])
 def list_documents() -> dict[str, Any]:
     """列出知识库文档及其入库状态。"""
     return {"docs": list_docs()}
 
 
-@app.delete("/api/docs/{filename}", dependencies=[Depends(_require_api_key)])
+@app.delete("/api/docs/{filename}", dependencies=[Depends(require_api_key)])
 def delete_doc(filename: str) -> dict[str, Any]:
     """删除文档文件并清除其全部向量片段。"""
     try:
@@ -286,7 +257,7 @@ def delete_doc(filename: str) -> dict[str, Any]:
     return {"filename": filename, "removed_chunks": removed}
 
 
-@app.post("/api/docs/ingest", dependencies=[Depends(_require_api_key)])
+@app.post("/api/docs/ingest", dependencies=[Depends(require_api_key)])
 def ingest_selected(req: IngestRequest) -> dict[str, Any]:
     """手动增量：只入库指定路径的文件（新文件或改动过的源路径，按稳定 id 覆盖）。"""
     try:
