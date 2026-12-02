@@ -9,6 +9,7 @@ venv/
 # 数据与运行时产物
 data/vector_store/
 data/runtime_settings.json
+data/tiktoken_cache/
 *.db
 *.log
 *.sqlite

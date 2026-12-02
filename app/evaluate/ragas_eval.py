@@ -81,6 +81,24 @@ def _report_to_text(report: dict[str, Any]) -> str:
     return "\n".join(parts)
 
 
+def _facts_to_text(report: dict[str, Any]) -> str:
+    """只把事实性字段（cause/steps）拼成文本，作为 Faithfulness 的 response。
+
+    Faithfulness（幻觉检测）只应校验「事实断言」是否被 evidence 支撑；
+    solutions（解决方案）/ next（下一步建议）是行动建议而非事实，天生不该有证据，
+    混入会被 RAGAS 拆成断言后判为 unsupported，把分数压成假性低分，故只取 cause + steps。
+    """
+    parts: list[str] = []
+    cause = report.get("cause")
+    if cause:
+        parts.append(f"故障原因：{cause}")
+    steps = report.get("steps")
+    if steps:
+        text = "；".join(steps) if isinstance(steps, list) else str(steps)
+        parts.append(f"排查步骤：{text}")
+    return "\n".join(parts)
+
+
 _faithfulness = None
 
 
@@ -102,7 +120,7 @@ def faithfulness_evaluator(
     依赖 target() 输出里的 evidence 字段（见 app/evaluate/evidence.py）。
     """
     question = (inputs or {}).get("question", "")
-    report_text = _report_to_text(outputs or {})
+    report_text = _facts_to_text(outputs or {})
     contexts = evidence_to_contexts((outputs or {}).get("evidence") or [])
 
     result = _get_faithfulness().score(
@@ -135,6 +153,53 @@ def _evidence_tool_names(evidence: list[dict[str, Any]]) -> list[str]:
     return names
 
 
+# 路由评估只关心「派到了哪个能力 / 子 agent」：diagnosis / data_source / knowledge。
+# 这三族与 build_agent 里的三个子 Agent 一一对应：
+#   - diagnosis：日志 + 配置 + 依赖（search_logs/error_summary/read_compose/check_port/check_dependency_status）
+#   - data_source：MySQL / Redis / ES 数据查询
+#   - knowledge：知识库文档检索
+# 记忆、上下文压缩（compact_conversation）等元工具不参与路由判定，未收录的工具名直接忽略，
+# 否则会把这些元工具当成「一个错误的族」把 F1 分母撑大、分数拉到 0.1 级别。
+ROUTING_FAMILY: dict[str, str] = {
+    "search_logs": "diagnosis",
+    "error_summary": "diagnosis",
+    "read_compose": "diagnosis",
+    "check_port": "diagnosis",
+    "check_dependency_status": "diagnosis",
+    "list_tables": "data_source",
+    "describe_table": "data_source",
+    "query_readonly": "data_source",
+    "get_key": "data_source",
+    "scan_keys": "data_source",
+    "get_info": "data_source",
+    "list_indices": "data_source",
+    "get_mapping": "data_source",
+    "search_docs": "data_source",
+    "retrieve_docs": "knowledge",
+}
+
+_ROUTING_FAMILY_NAMES = {"diagnosis", "data_source", "knowledge"}
+
+
+def _routing_families(names: list[str]) -> list[str]:
+    """把工具名映射到路由族（去重、保序）。
+
+    - 已知叶子工具 -> 对应族；
+    - 已经是族名 -> 原样保留（兼容 reference 直接给族名的情况）；
+    - 未收录的元工具（记忆 / 压缩等）-> 忽略，不参与路由判定。
+    """
+    families: list[str] = []
+    seen: set[str] = set()
+    for name in names:
+        fam = ROUTING_FAMILY.get(name)
+        if fam is None and name in _ROUTING_FAMILY_NAMES:
+            fam = name
+        if fam and fam not in seen:
+            seen.add(fam)
+            families.append(fam)
+    return families
+
+
 def tool_routing_evaluator(
     inputs: dict[str, Any],
     outputs: dict[str, Any],
@@ -162,19 +227,27 @@ def tool_routing_evaluator(
             "comment": "缺少 reference_tool_calls 参考，跳过工具/路由评估",
         }
 
+    # 归一到「能力族」再比对：search_logs / read_compose 都是 diagnosis 族，
+    # 避免「同一能力下用了不同工具」被误判成错误路由；记忆/压缩等元工具被忽略。
+    actual_families = _routing_families(actual_names)
+    reference_families = _routing_families(reference_names)
+
     user_input = [
         HumanMessage(content=question),
         AIMessage(
             content="",
-            tool_calls=[ToolCall(name=n, args={}) for n in actual_names],
+            tool_calls=[ToolCall(name=n, args={}) for n in actual_families],
         ),
     ]
-    reference_calls = [ToolCall(name=n, args={}) for n in reference_names]
+    reference_calls = [ToolCall(name=n, args={}) for n in reference_families]
 
     result = ToolCallF1().score(
         user_input=user_input, reference_tool_calls=reference_calls
     )
-    comment = f"实际调用: {actual_names or '无'}；期望: {reference_names}"
+    comment = (
+        f"实际调用: {actual_names or '无'}（族 {actual_families or '无'}）；"
+        f"期望: {reference_names}（族 {reference_families}）"
+    )
     return {
         "key": "tool_routing",
         "score": float(result.value),

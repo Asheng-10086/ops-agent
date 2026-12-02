@@ -23,6 +23,10 @@ services:
       context: .
     image: ops-agent:latest
     env_file: .env
+    # tiktoken 编码文件已预下载到 ./data/tiktoken_cache（挂载为 /app/data/tiktoken_cache），
+    # 指向它让 tiktoken 从缓存读，避免运行时联网下载（容器内访问 openaipublic.blob 会证书校验失败）。
+    environment:
+      TIKTOKEN_CACHE_DIR: /app/data/tiktoken_cache
     restart: unless-stopped
     init: true
 

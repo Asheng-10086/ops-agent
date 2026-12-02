@@ -17,12 +17,20 @@ from typing import Any
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import ToolMessage
 
-# 这些工具是编排 / 记忆用的元工具，返回值不是「数据证据」，不能拿来证明结论真伪。
+# 这些工具是编排 / 记忆 / 上下文压缩用的元工具，返回值不是「数据证据」，不能拿来证明结论真伪。
 # task 的返回值是子 Agent 的最终总结（本身可能已被子 Agent 篡改/编造），尤其要排除。
-NON_EVIDENCE_TOOLS = {"task", "save_memory", "recall_memory"}
+NON_EVIDENCE_TOOLS = {
+    "task",                  # 子 Agent 调度元工具，返回值是二手总结
+    "compact_conversation",  # 上下文压缩中间件挂的元工具
+    "recall_memory",
+    "save_memory",
+    "extract_memories",
+    "update_memory",
+    "delete_memory",
+}
 
 # 单条工具结果进入评判 prompt 前的字符上限，防止证据过长撑爆上下文。
-_MAX_RESULT_CHARS = 2000
+_MAX_RESULT_CHARS = 4500
 # 工具入参若是字符串形式（而非解析后的 dict），截断到该长度。
 _MAX_ARGS_CHARS = 500
 # 最多保留的证据条数，进一步兜底上下文长度。

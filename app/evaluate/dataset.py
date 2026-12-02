@@ -28,6 +28,35 @@ def _get_or_create_dataset(client: Client, name: str, description: str):
     return client.create_dataset(dataset_name=name, description=description)
 
 
+def _upsert_examples(client: Client, dataset_id, examples: list[dict]) -> None:
+    """按确定性 id 幂等写入样例：已存在的更新，新增的创建。
+
+    ``create_examples`` 对已存在的 id 会抛 409（不是 upsert），所以先按 id 区分：
+    - 已存在 → ``update_examples``（字段名是 ``outputs``）；
+    - 不存在 → ``create_examples``（字段名是 ``reference_outputs``）。
+    """
+    existing_ids = {str(ex.id) for ex in client.list_examples(dataset_id=dataset_id)}
+    to_create: list[dict] = []
+    to_update: list[dict] = []
+    for ex in examples:
+        if ex["id"] in existing_ids:
+            update: dict = {
+                "id": ex["id"],
+                "inputs": ex["inputs"],
+                "outputs": ex["reference_outputs"],
+            }
+            if ex.get("metadata") is not None:
+                update["metadata"] = ex["metadata"]
+            to_update.append(update)
+        else:
+            to_create.append(ex)
+
+    if to_create:
+        client.create_examples(dataset_id=dataset_id, examples=to_create)
+    if to_update:
+        client.update_examples(dataset_id=dataset_id, updates=to_update)
+
+
 def append_feedback_example(
     *,
     question: str,
@@ -68,7 +97,7 @@ def append_feedback_example(
     }
     # 确定性 id：重复提交会覆盖更新，而不是产生重复样例。
     example["id"] = str(uuid5(NAMESPACE_DNS, f"ops-feedback:{feedback_id}"))
-    client.create_examples(dataset_id=dataset.id, examples=[example])
+    _upsert_examples(client, dataset.id, [example])
 
 
 def main():
@@ -205,7 +234,7 @@ def main():
     for ex in examples:
         ex["id"] = str(uuid5(NAMESPACE_DNS, f"ops-eval:{ex['inputs']['question']}"))
 
-    client.create_examples(dataset_id=dataset.id, examples=examples)
+    _upsert_examples(client, dataset.id, examples)
     print(f"已写入/更新 {len(examples)} 条样例")
 
 
