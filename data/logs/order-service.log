@@ -1,0 +1,8 @@
+2026-11-17 15:37:22 [INFO] order-service started on 0.0.0.0:8081
+2026-11-17 15:54:40 [INFO] order 10086 created
+2026-11-17 16:07:12 [ERROR] Exception in thread "http-nio-8081-exec-3" java.lang.OutOfMemoryError: Java heap space
+    at com.acme.order.OrderRepository.loadAll(OrderRepository.java:120)
+    at com.acme.order.OrderService.list(OrderService.java:57)
+2026-11-17 16:09:31 [ERROR] Exception in thread "http-nio-8081-exec-5" java.lang.OutOfMemoryError: Java heap space
+2026-11-17 16:18:26 [ERROR] java.lang.NullPointerException
+    at com.acme.order.PaymentService.charge(PaymentService.java:64)

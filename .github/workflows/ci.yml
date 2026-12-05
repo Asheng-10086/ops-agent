@@ -1,0 +1,20 @@
+name: CI
+
+#触发条件，当将代码提交到main分支或者有pr请求时候进行测试
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+
+#需要运行的任务，可以执行多个
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+      - name: 构建镜像
+        run: docker compose build app
+
+      - name: 进行单元测试
+        run: docker compose run --rm -v .tests:/app/tests app pytest /app/tests -q

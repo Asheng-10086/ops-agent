@@ -1,0 +1,4 @@
+2026-11-17 15:42:50 [INFO] ready for connections. Version: '8.0.36'
+2026-11-17 15:57:18 [WARN] Aborted connection 12345 to db: 'ops' user: 'app' host: '172.18.0.4' (Got timeout reading communication packets)
+2026-11-17 16:12:33 [ERROR] Access denied for user 'root'@'127.0.0.1' (using password: YES)
+2026-11-17 16:22:41 [INFO] Starting shutdown...

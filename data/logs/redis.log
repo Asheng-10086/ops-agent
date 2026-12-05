@@ -1,0 +1,4 @@
+2026-12-01 06:06:10 [INFO] Redis 7.2.4 starting, PID 5678
+2026-12-01 06:06:11 [INFO] Server initialized
+2026-12-01 06:06:12 [ERROR] Failed listening on port 6379 (TCP), aborting.
+2026-12-01 06:06:13 [INFO] Redis is now ready to exit, bye bye...

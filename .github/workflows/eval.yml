@@ -1,0 +1,28 @@
+name: Eval Regression
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+
+    env:
+      DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+      EMBEDDINGS_BASE_URL: ${{ secrets.EMBEDDINGS_BASE_URL }}
+      EMBEDDING_API_KEY: ${{ secrets.EMBEDDING_API_KEY }}
+      LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
+      LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }}
+      LLM_MODEL: ${{ secrets.LLM_MODEL }}
+      LANGSMITH_TRACING: "true"
+
+    steps:
+      - uses: actions/checkout@v4
+      - name: 构建镜像
+        run: docker compose build app
+      - name: 入库知识库
+        run: docker compose run --rm app python -m app.rag.ingest
+      - name: 跑评测
+        run: docker compose run --rm app python -m app.evaluate.evaluate

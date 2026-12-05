@@ -1,0 +1,12 @@
+2026-11-17 15:40:11 [INFO] web service started on 0.0.0.0:8080
+2026-11-17 15:52:03 [WARN] slow request GET /api/orders took 2200 ms
+2026-11-17 16:05:21 [ERROR] Connection to MySQL 127.0.0.1:3306 refused
+2026-11-17 16:06:10 [ERROR] Connection to MySQL 127.0.0.1:3306 refused
+2026-11-17 16:07:44 [ERROR] Request to /api/checkout timed out after 30000 ms
+Caused by: java.net.ConnectException: Connection refused
+2026-11-17 16:08:02 [ERROR] Connection to Redis 127.0.0.1:6379 refused
+2026-11-17 16:09:15 [ERROR] Connection to MySQL 127.0.0.1:3306 refused
+2026-11-17 16:10:30 [ERROR] Request to /api/checkout timed out after 30000 ms
+2026-11-17 16:15:00 [WARN] retrying connection to Elasticsearch http://127.0.0.1:9200 (attempt 1)
+2026-11-17 16:20:47 [ERROR] Connection to Elasticsearch http://127.0.0.1:9200 refused
+2026-11-17 16:26:05 [INFO] heartbeat ok
